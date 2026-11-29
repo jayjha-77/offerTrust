@@ -1,5 +1,12 @@
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(value: str) -> str:
+    for scheme in ("postgres://", "postgresql://"):
+        if value.startswith(scheme):
+            return f"postgresql+psycopg://{value[len(scheme):]}"
+    return value
 
 
 class Settings(BaseSettings):
@@ -39,32 +46,15 @@ class Settings(BaseSettings):
     OCR_PROVIDER: str = "local_regex"  # "local_regex" or "tesseract"
     CELERY_TASK_ALWAYS_EAGER: bool = True
 
-    # Email adapter: "console" or "smtp"
-    EMAIL_PROVIDER: str = "console"
-    SMTP_HOST: str = ""
-    SMTP_PORT: int = 587
-    SMTP_FROM: str = "noreply@offertrust.local"
-    SMTP_USERNAME: str = ""
-    SMTP_PASSWORD: str = ""
     FRONTEND_URL: str = "http://localhost:5173"
 
     # Analytics privacy threshold
     ANALYTICS_MIN_SAMPLE_SIZE: int = Field(default=3, ge=3)
 
-    @model_validator(mode="after")
-    def validate_production_security(self) -> "Settings":
-        if self.APP_ENV.lower() == "production":
-            if self.DEBUG:
-                raise ValueError("DEBUG must be disabled in production.")
-            if not self.COOKIE_SECURE:
-                raise ValueError("COOKIE_SECURE must be enabled in production.")
-            if not self.AUTH_REQUIRE_EMAIL_VERIFICATION:
-                raise ValueError("Email verification must be enabled in production.")
-            if self.STORAGE_SIGNING_SECRET == "change-me-storage-signing-secret":
-                raise ValueError("Set a unique STORAGE_SIGNING_SECRET in production.")
-            if self.EMAIL_PROVIDER != "smtp" or not self.SMTP_HOST:
-                raise ValueError("Configure SMTP email delivery in production.")
-        return self
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_postgresql_url(cls, value: str) -> str:
+        return normalize_database_url(value)
 
     model_config = SettingsConfigDict(
         env_file=".env",

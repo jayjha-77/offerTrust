@@ -5,11 +5,37 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.database import Base, get_db
 from app.main import app
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.services import auth_service
+
+
+def test_postgresql_urls_use_installed_psycopg_driver():
+    settings_from_render = Settings(
+        _env_file=None,
+        DATABASE_URL="postgresql://offertrust:password@example.com:5432/offertrust",
+        JWT_SECRET_KEY="x" * 32,
+    )
+    settings_from_legacy_provider = Settings(
+        _env_file=None,
+        DATABASE_URL="postgres://offertrust:password@example.com:5432/offertrust",
+        JWT_SECRET_KEY="x" * 32,
+    )
+
+    assert settings_from_render.DATABASE_URL.startswith("postgresql+psycopg://")
+    assert settings_from_legacy_provider.DATABASE_URL.startswith("postgresql+psycopg://")
+
+
+def test_prototype_production_settings_do_not_require_smtp_or_email_verification():
+    prototype_settings = Settings(
+        _env_file=None,
+        APP_ENV="production",
+        JWT_SECRET_KEY="x" * 32,
+    )
+
+    assert prototype_settings.AUTH_REQUIRE_EMAIL_VERIFICATION is False
 
 
 def test_registration_accepts_lowercase_password_and_normalizes_email():
