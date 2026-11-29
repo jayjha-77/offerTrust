@@ -1,141 +1,112 @@
-# OfferTrust
+## Features : 
+### For USERS :
+ **OfferTrust’s main value is its trust layer around hiring.**
 
-OfferTrust is a web application for trusted hiring and offer verification. It
-contains a React/Vite frontend and a FastAPI backend backed by PostgreSQL.
+1. **Job discovery**: candidates can search opportunities by keywords, location, and job type—helpful for finding relevant openings.
 
-## Project layout
+2. **Profiles and directory**: candidate, recruiter, and organization profiles make it easier to learn who is involved and present 
+skills and professional details.
 
-- `offertrust12/frontend` — React, TypeScript, Vite client
-- `offertrust12/backend` — FastAPI API, SQLAlchemy models, and Alembic migrations
-- `docker-compose.yml` — local PostgreSQL and Redis services
+3. **Applications and offers**: candidates and recruiters have places to manage hiring steps and offer information instead of relying only on scattered messages.
 
-## Run locally
+4. **Organization and offer verification**: the product is designed to provide evidence-backed checks so candidates can better assess whether a company or offer is legitimate.
 
-Prerequisites: Python 3.11 or newer, Node.js 20 or newer, npm, and Docker
-Compose.
+5. **Consent and privacy controls**: sharing sensitive profile or compensation information with consent can reduce unwanted exposure.
 
-1. From the repository root, start PostgreSQL:
+6. **Professional updates**: a community feed gives people a place to share career notes and milestones.
 
-   ```powershell
-   docker compose up -d db
-   ```
+7. **Fraud and admin workflows**: reporting and review tools can help address suspicious activity.
 
-2. In a terminal, configure and start the backend:
+### For RECRUITERS AND ORGANIZATION :-
 
-   ```powershell
-   cd offertrust12\backend
-   Copy-Item .env.example .env
-   py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   alembic upgrade head
-   uvicorn app.main:app --reload
-   ```
+- The dashboard displays recruiter metrics for jobs, active jobs, applicants,
+  and offers issued.
+- The dashboard can show recent applications and their statuses.
+- Recruiters can access organization management.
+- Recruiters can create and edit an organization profile.
+- Profile fields include legal and display names, website, industry,
+  description, country, and address.
+- Recruiters can upload or remove an organization logo.
+- Users can view a public organization page with its profile details and
+  verification status.
 
-   The API health check is at <http://localhost:8000/api/v1/health>; interactive
-   API documentation is at <http://localhost:8000/docs>.
+## Problem statement
 
-3. In a second terminal, start the frontend:
+Candidates can struggle to tell whether a job, organization, or offer is
+trustworthy. Recruitment information can also be spread across different
+channels, while sharing sensitive compensation details without clear consent
+creates privacy risks.
 
-   ```powershell
-   cd offertrust12\frontend
-   npm ci
-   $env:VITE_API_URL = "http://localhost:8000/api/v1"
-   npm run dev
-   ```
+## How OfferTrust addresses it
 
-   Open the Vite URL shown in the terminal (normally
-   <http://localhost:5173>).
+- **Make opportunities easier to assess:** candidates can filter jobs by
+  keywords, location, and employment type, then apply through the platform.
+- **Show who is involved:** public candidate, recruiter, and organization
+  profiles provide professional context. Organization pages show their current
+  verification status. The API only allows jobs to be published by verified,
+  non-blacklisted organizations.
+- **Make offer checks evidence-based:** offer documents can be uploaded and
+  submitted for verification. A public lookup can show the recorded issuer and
+  verification status so a recipient can check an offer before acting on it.
+- **Keep hiring progress visible:** candidates can review their applications
+  and statuses from the dashboard. Recruiters see job and applicant metrics;
+  the backend also supports application status changes.
+- **Protect sensitive compensation data:** candidates can approve, reject, or
+  revoke requests for specific compensation details. Access is limited to
+  approved, unexpired consent.
+- **Support professional discovery:** the directory and community feed help
+  users find relevant people, organizations, and career updates.
 
-## Deploy the API to Render
+### Current implementation gaps
 
-Deploy the backend as a **Web Service**. This project can use the Supabase
-PostgreSQL database already configured for testing; you do not need to create a
-second database on Render.
+- The recruiter interface does not yet include complete job-creation,
+  applicant-review, or application-status controls, even though related
+  backend endpoints exist.
+- Organizations do not yet have a self-service verification-submission flow.
+  Until an organization is verified, its jobs cannot be published.
+- Offer verification uses submitted evidence and recorded review statuses; AI
+  does not automatically determine whether an offer or organization is
+  legitimate.
+- Outbound email is not configured in the prototype, so email messages are
+  logged by the backend instead of being delivered.
 
-1. In Render, create a Web Service from this repository and set:
+## Technology stack
 
-   - **Root Directory:** `offertrust12/backend`
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-   - **Health Check Path:** `/api/v1/health`
+- **React, TypeScript, and Vite** power the frontend. React builds the user
+  interface, TypeScript adds static type checking, and Vite runs the local
+  development server and creates the production build.
 
-   The start command applies pending migrations before starting the API.
-2. Add these environment variables to the Render service:
+- **React Router** handles frontend navigation; **TanStack Query** manages
+  server data; **Axios** makes API requests; **React Hook Form** and **Zod**
+  support form handling and validation.
 
-   | Variable | Value |
-   | --- | --- |
-   | `APP_ENV` | `production` |
-   | `DEBUG` | `false` |
-   | `DATABASE_URL` | Supabase PostgreSQL connection URI (use the Supabase pooler URI if required by your network) |
-   | `JWT_SECRET_KEY` | A random secret of at least 32 characters |
-   | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false` for the prototype |
-   | `COOKIE_SECURE` | `true` |
-   | `COOKIE_SAMESITE` | `none` when the Vercel frontend and Render API use different site domains |
-   | `FRONTEND_URL` | Your deployed Vercel site URL, with no trailing slash |
-   | `CORS_ORIGINS` | Your deployed Vercel site origin, with no trailing slash |
+- **FastAPI and Uvicorn** provide and serve the Python REST API. **Pydantic**
+  validates request data and application settings.
 
-   Generate `JWT_SECRET_KEY` with a password manager or a cryptographically
-   secure random generator; do not commit it to the repository. `JWT_SECRET_KEY`
-   is needed for the app's login tokens, not just for production. The API
-   normalizes Supabase/Render `postgresql://` URLs to the installed psycopg
-   driver.
-3. For durable user uploads, configure S3-compatible storage:
+- **PostgreSQL**, accessed through **SQLAlchemy** and **psycopg**, stores
+  application data. **Alembic** applies database schema migrations.
 
-   - Set `STORAGE_BACKEND=s3`, `S3_BUCKET_NAME`, and `S3_REGION`.
-   - Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as Render secrets (or
-     use an attached AWS role). Set `S3_ENDPOINT_URL` only for an
-     S3-compatible provider that requires a custom endpoint.
+### Additional components and implementation status
 
-   The backend includes the `boto3` dependency for this adapter. The default
-   local filesystem storage is ephemeral on Render unless you attach and
-   configure a persistent disk; uploaded files may be lost on restart.
-4. Deploy the service and verify `https://<your-render-service>.onrender.com/api/v1/health`
-   returns `{"status":"ok","service":"offertrust-api"}`.
+- **Authentication is implemented** with JWT tokens and Argon2 password
+  hashing.
 
-**Prototype email behavior:** email verification is disabled by default, and
-the application does not send SMTP email. Verification and password-reset
-messages, when those flows are invoked, are written to the backend logs.
+- **Celery and Redis** are included for background processing. Tasks run
+  eagerly by default, so a separate worker is not needed for the prototype
+  configuration.
 
-## Deploy the frontend to Vercel
+- **File storage** uses local storage by default and supports optional
+  S3-compatible storage through Boto3.
 
-1. Import the repository into Vercel and configure the project:
+- **AI-based verification is not implemented.** Offer and organization
+  verification depends on submitted evidence and review status.
 
-   - **Root Directory:** `offertrust12/frontend`
-   - **Framework Preset:** Vite
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-   - **Install Command:** `npm ci`
-2. Add the environment variable `VITE_API_URL` with the full API base URL:
+## Application screenshots
 
-   ```text
-   https://<your-render-service>.onrender.com/api/v1
-   ```
-
-   Vite embeds this value at build time. Redeploy after changing it.
-3. Deploy the project. Copy its production URL into the Render `FRONTEND_URL`
-   and `CORS_ORIGINS` values above, then redeploy the Render service.
-4. Verify the home page and a client-side route (for example `/login`) load
-   directly. The included `vercel.json` rewrite sends SPA routes to
-   `index.html`.
-
-The frontend sends credentialed requests to the API. For HTTPS deployments,
-set `COOKIE_SECURE=true`; `COOKIE_SAMESITE=none` is needed for cross-site
-frontend/API domains. Some browsers restrict third-party cookies, so using
-custom frontend and API domains under the same registrable domain is
-recommended for the most reliable refresh-cookie behavior.
-
-## Checks
-
-Run the backend tests from `offertrust12/backend`:
-
-```powershell
-python -m pytest
-```
-
-Run the frontend type-check and production build from `offertrust12/frontend`:
-
-```powershell
-npm ci
-npm run build
-```
+<p align="center">
+  <img src="screenshots/home.png" alt="OfferTrust landing page" width="49%">
+  <img src="screenshots/organization-directory.jpg" alt="Organization directory with demo organizations" width="49%">
+</p>
+<p align="center">
+  <img src="screenshots/registration.png" alt="OfferTrust account registration page" width="49%">
+</p>
