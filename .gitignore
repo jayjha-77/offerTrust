@@ -1,0 +1,54 @@
+# Python environments and generated files
+**/.venv/
+**/venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+**/*.egg-info/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/.tox/
+**/.nox/
+**/.coverage
+**/.coverage.*
+**/htmlcov/
+**/build/
+**/dist/
+**/pip-wheel-metadata/
+
+# Node dependencies and generated frontend output
+**/node_modules/
+**/frontend/.vite/
+**/frontend/coverage/
+*.tsbuildinfo
+
+# Local configuration and secrets; keep safe example templates
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+
+# Local databases, uploads, and storage
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+**/backend/private_storage/
+**/uploads/
+
+# Logs, test reports, and OS/editor artifacts
+*.log
+coverage.xml
+test-results/
+playwright-report/
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+*.swo
