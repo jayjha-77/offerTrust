@@ -1,111 +1,129 @@
-## Features : 
-### For USERS :
- **OfferTrust’s main value is its trust layer around hiring.**
+# OfferTrust
 
-1. **Job discovery**: candidates can search opportunities by keywords, location, and job type—helpful for finding relevant openings.
+OfferTrust is a hiring platform prototype built around a practical question: how can candidates check an opportunity or an offer, while staying in control of who sees their compensation details?
 
-2. **Profiles and directory**: candidate, recruiter, and organization profiles make it easier to learn who is involved and present 
-skills and professional details.
+Candidates can discover jobs, manage a profile and applications, and submit offer information for review. Recruiters can set up an organization profile and view hiring activity. Verification, consent, and fraud-reporting workflows are backed by API checks rather than trust in the browser alone.
 
-3. **Applications and offers**: candidates and recruiters have places to manage hiring steps and offer information instead of relying only on scattered messages.
+## What you can do
 
-4. **Organization and offer verification**: the product is designed to provide evidence-backed checks so candidates can better assess whether a company or offer is legitimate.
+- **Candidates** can register, edit their profile, manage resume and photo uploads, browse published jobs, apply, and review application updates.
+- **Recruiters** can register, create an organization profile, view recruiter dashboard activity, and manage organization details and membership.
+- **Candidates and recruiters** can use public directory and profile pages, subject to the profile owner's visibility settings.
+- **Offer holders** can submit offer details and documents for verification. A public lookup shows limited verification information, not compensation details.
+- **Candidates** can approve, reject, or revoke a recruiter’s request to view specific compensation fields. Approved access is time-limited, limited to those fields, and recorded.
+- **Signed-in users** can report suspected fraud. Administrators can review reports and record investigation decisions.
+- The community feed supports professional updates, with verification review available for selected update types.
 
-5. **Consent and privacy controls**: sharing sensitive profile or compensation information with consent can reduce unwanted exposure.
+## Roles and review gates
 
-6. **Professional updates**: a community feed gives people a place to share career notes and milestones.
+| Role | Main responsibilities |
+| --- | --- |
+| Candidate | Maintain a profile, apply to jobs, manage offers, and decide whether to share compensation details. |
+| Recruiter | Manage an organization and its hiring activity. Recruiter membership is required for organization-scoped actions. |
+| Placement coordinator | There is no separate placement-coordinator role in the current implementation. Coordinators need an account and permissions that fit the work they are doing. |
+| Administrator | Review verification cases and fraud investigations. Admin-only actions are enforced by the API. |
 
-7. **Fraud and admin workflows**: reporting and review tools can help address suspicious activity.
+An organization profile is public and starts as pending verification. Only verified organizations that are not blacklisted can publish jobs. Offer verification also depends on submitted evidence and an administrator's review; the current prototype does not use AI to decide whether an offer is genuine.
 
-### For RECRUITERS AND ORGANIZATION :-
+The recruiter dashboard summarizes jobs and applications. Full applicant review and status changes are available through the API, but the web interface does not yet provide a complete recruiter application-management workflow. Organization verification submission is also not self-service yet. These gates are intentional; do not mark an organization verified just to get a job listing through.
 
-- The dashboard displays recruiter metrics for jobs, active jobs, applicants,
-  and offers issued.
-- The dashboard can show recent applications and their statuses.
-- Recruiters can access organization management.
-- Recruiters can create and edit an organization profile.
-- Profile fields include legal and display names, website, industry,
-  description, country, and address.
-- Recruiters can upload or remove an organization logo.
-- Users can view a public organization page with its profile details and
-  verification status.
+## Project layout
 
-## Problem statement
+```text
+offertrust12/
+  backend/    FastAPI application, SQLAlchemy models, migrations, and tests
+  frontend/   React and TypeScript application
+screenshots/  A few screenshots of the current interface
+docker-compose.yml
+```
 
-Candidates can struggle to tell whether a job, organization, or offer is
-trustworthy. Recruitment information can also be spread across different
-channels, while sharing sensitive compensation details without clear consent
-creates privacy risks.
+## Run it locally
 
-## How OfferTrust addresses it
+You will need Python 3.11 or newer, Node.js with npm, and Docker Desktop (or another way to run PostgreSQL). Redis is included in the Compose file for deployments that need it; the default prototype settings run background tasks eagerly.
 
-- **Make opportunities easier to assess:** candidates can filter jobs by
-  keywords, location, and employment type, then apply through the platform.
-- **Show who is involved:** public candidate, recruiter, and organization
-  profiles provide professional context. Organization pages show their current
-  verification status. The API only allows jobs to be published by verified,
-  non-blacklisted organizations.
-- **Make offer checks evidence-based:** offer documents can be uploaded and
-  submitted for verification. A public lookup can show the recorded issuer and
-  verification status so a recipient can check an offer before acting on it.
-- **Keep hiring progress visible:** candidates can review their applications
-  and statuses from the dashboard. Recruiters see job and applicant metrics;
-  the backend also supports application status changes.
-- **Protect sensitive compensation data:** candidates can approve, reject, or
-  revoke requests for specific compensation details. Access is limited to
-  approved, unexpired consent.
-- **Support professional discovery:** the directory and community feed help
-  users find relevant people, organizations, and career updates.
+### 1. Start PostgreSQL
 
-### Current implementation gaps
+From the repository root:
 
-- The recruiter interface does not yet include complete job-creation,
-  applicant-review, or application-status controls, even though related
-  backend endpoints exist.
-- Organizations do not yet have a self-service verification-submission flow.
-  Until an organization is verified, its jobs cannot be published.
-- Offer verification uses submitted evidence and recorded review statuses; AI
-  does not automatically determine whether an offer or organization is
-  legitimate.
-- Outbound email is not configured in the prototype, so email messages are
-  logged by the backend instead of being delivered.
+```powershell
+docker compose up -d db
+```
 
-## Technology stack
+The compose file creates a local database named `offertrust` with development credentials. Use different credentials outside a local development machine.
 
-- **React, TypeScript, and Vite** power the frontend. React builds the user
-  interface, TypeScript adds static type checking, and Vite runs the local
-  development server and creates the production build.
+### 2. Configure and run the API
 
-- **React Router** handles frontend navigation; **TanStack Query** manages
-  server data; **Axios** makes API requests; **React Hook Form** and **Zod**
-  support form handling and validation.
+In PowerShell, from the repository root:
 
-- **FastAPI and Uvicorn** provide and serve the Python REST API. **Pydantic**
-  validates request data and application settings.
+```powershell
+Set-Location offertrust12\backend
+Copy-Item .env.example .env
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
-- **PostgreSQL**, accessed through **SQLAlchemy** and **psycopg**, stores
-  application data. **Alembic** applies database schema migrations.
+Open `backend\.env` and set `JWT_SECRET_KEY` to a random secret of at least 32 characters. The example uses the local database started above. If you use another database, update `DATABASE_URL`; keep real credentials in `.env`, never in source control.
 
-### Additional components and implementation status
+Apply the schema and start the API:
 
-- **Authentication is implemented** with JWT tokens and Argon2 password
-  hashing.
+```powershell
+alembic upgrade head
+uvicorn app.main:app --reload
+```
 
-- **Celery and Redis** are included for background processing. Tasks run
-  eagerly by default, so a separate worker is not needed for the prototype
-  configuration.
+The API is available at `http://localhost:8000`; its interactive docs are at `http://localhost:8000/docs`.
 
-- **File storage** uses local storage by default and supports optional
-  S3-compatible storage through Boto3.
+### 3. Run the web app
 
-- **AI-based verification is not implemented.** Offer and organization
-  verification depends on submitted evidence and review status.
+In a second terminal, from the repository root:
 
-## Application screenshots
+```powershell
+Set-Location offertrust12\frontend
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite (usually `http://localhost:5173`). The frontend uses `http://localhost:8000/api/v1` by default. To point it elsewhere, create a frontend `.env` file and set `VITE_API_URL` to the API's versioned base URL, for example `https://api.example.test/api/v1`.
+
+### Optional: add directory sample data
+
+With the API environment configured and migrations applied, run this from `offertrust12\backend`:
+
+```powershell
+python -m app.seed_demo
+```
+
+This adds clearly labelled sample directory records; they are not login accounts. The command refuses to run when `APP_ENV=production`.
+
+## Tests and production build
+
+Run the backend tests from `offertrust12\backend`:
+
+```powershell
+python -m pytest
+```
+
+Build and type-check the frontend from `offertrust12\frontend`:
+
+```powershell
+npm run build
+```
+
+## Stack
+
+- **Web:** React, TypeScript, Vite, React Router, TanStack Query, and Axios.
+- **API:** FastAPI, Pydantic, and Uvicorn.
+- **Data:** PostgreSQL, SQLAlchemy, and Alembic.
+- **Authentication:** short-lived JWT access tokens, rotating refresh tokens, and Argon2 password hashing.
+- **Uploads:** local storage by default, with optional S3-compatible storage. Uploaded documents and media are checked for size and file type.
+- **Background work:** Celery and Redis are available; tasks run eagerly with the default prototype configuration.
+
+## Screenshots
 
 <p align="center">
   <img src="screenshots/home.png" alt="OfferTrust landing page" width="49%">
-  <img src="screenshots/organization-directory.jpg" alt="Organization directory with demo organizations" width="49%">
+  <img src="screenshots/organization-directory.jpg" alt="Organization directory with sample organizations" width="49%">
 </p>
 <p align="center">
   <img src="screenshots/registration.png" alt="OfferTrust account registration page" width="49%">

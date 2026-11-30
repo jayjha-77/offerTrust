@@ -1,16 +1,12 @@
 from datetime import datetime
-from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import Enum as SAEnum, ForeignKey, Index, Text, UniqueConstraint, Uuid
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Enum as SAEnum
+from sqlalchemy import ForeignKey, Index, Text, UniqueConstraint, Uuid
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, utc_now
 from app.models.enums import ApplicationStatus
-
-if TYPE_CHECKING:
-    from app.models.job import Job
-    from app.models.user import User
 
 
 class JobApplication(Base):

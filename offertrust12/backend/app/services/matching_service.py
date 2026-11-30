@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.job import Job, JobSkill
 from app.models.profile import CandidateProfile
-from app.models.skill import UserSkill
+from app.models.skill import Skill, UserSkill
 
 
 @dataclass
@@ -38,12 +38,19 @@ def compute_match(job_id: UUID, candidate_user_id: UUID, db: Session) -> MatchRe
     if not profile:
         return MatchResult(job_id=job_id, candidate_id=candidate_user_id, score=Decimal(0))
 
-    job_skills: list[JobSkill] = list(
-        db.scalars(select(JobSkill).where(JobSkill.job_id == job_id)).all()
-    )
+    job_skill_rows = db.execute(
+        select(JobSkill, Skill)
+        .join(Skill, Skill.id == JobSkill.skill_id)
+        .where(JobSkill.job_id == job_id)
+    ).all()
+    job_skills = [job_skill for job_skill, _skill in job_skill_rows]
     if not job_skills:
         return MatchResult(job_id=job_id, candidate_id=candidate_user_id, score=Decimal(100))
 
+    skill_names = {
+        job_skill.skill_id: skill.normalized_name
+        for job_skill, skill in job_skill_rows
+    }
     candidate_skill_ids = {
         us.skill_id
         for us in db.scalars(select(UserSkill).where(UserSkill.profile_id == profile.id)).all()
@@ -55,10 +62,7 @@ def compute_match(job_id: UUID, candidate_user_id: UUID, db: Session) -> MatchRe
     missing_names: list[str] = []
 
     for js in job_skills:
-        skill = db.get_one(type(js.skill).__mro__[0], js.skill_id) if hasattr(js, "skill") else db.get(
-            __import__("app.models.skill", fromlist=["Skill"]).Skill, js.skill_id
-        )
-        skill_name = skill.normalized_name if skill else str(js.skill_id)
+        skill_name = skill_names.get(js.skill_id, str(js.skill_id))
         if js.skill_id in candidate_skill_ids:
             matched_weight += js.weight
             matched_names.append(skill_name)

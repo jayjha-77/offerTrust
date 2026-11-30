@@ -6,8 +6,8 @@ from app.models.audit import AuditLog
 from app.models.consent import ConsentAccessLog, ConsentRequest
 from app.models.enums import (
     AccountStatus,
-    ApplicationStatus,
     AppealStatus,
+    ApplicationStatus,
     BlacklistStatus,
     ConsentStatus,
     DocumentScanStatus,
@@ -50,9 +50,9 @@ from app.models.verification import (
 
 __all__ = [
     "AccountStatus",
-    "ApplicationStatus",
     "Appeal",
     "AppealStatus",
+    "ApplicationStatus",
     "AuditLog",
     "Base",
     "CandidateProfile",
@@ -82,8 +82,8 @@ __all__ = [
     "Organization",
     "OrganizationMember",
     "OrganizationRole",
-    "ProfileVisibility",
     "ProfileUpdate",
+    "ProfileVisibility",
     "RecruiterProfile",
     "RefreshToken",
     "Skill",

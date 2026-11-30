@@ -14,6 +14,11 @@ from app.api.v1.routes.consent import (
     request_consent,
     revoke_consent,
 )
+from app.api.v1.routes.fraud import (
+    FraudReportDecision,
+    decide_investigation,
+    start_investigation,
+)
 from app.api.v1.routes.jobs import (
     get_job,
     get_job_matches,
@@ -25,6 +30,7 @@ from app.api.v1.routes.verification import VerificationDecision, review_case
 from app.core.database import Base
 from app.core.exceptions import (
     AuthorizationError,
+    ConflictError,
     InvalidStateTransitionError,
     NotFoundError,
 )
@@ -34,6 +40,9 @@ from app.models.enums import (
     AccountStatus,
     DocumentScanStatus,
     EmploymentType,
+    FraudReportStatus,
+    FraudTargetType,
+    InvestigationDecision,
     JobStatus,
     MembershipStatus,
     NotificationType,
@@ -45,6 +54,7 @@ from app.models.enums import (
     VerificationSubjectType,
     VerificationType,
 )
+from app.models.fraud import BlacklistEntry, FraudReport
 from app.models.job import Job, JobMatch
 from app.models.notification import Notification
 from app.models.offer import Offer, OfferDocument
@@ -52,8 +62,9 @@ from app.models.organization import Organization, OrganizationMember
 from app.models.profile import CandidateProfile, RecruiterProfile
 from app.models.user import User, UserRoleAssignment
 from app.models.verification import VerificationCase, VerificationReview
-from app.schemas.offer import OfferUpdate
+from app.schemas.offer import OfferCreate, OfferUpdate
 from app.services.offer_service import (
+    create_offer,
     submit_offer_for_verification,
     update_offer_status,
 )
@@ -105,6 +116,95 @@ def _add_member(db: Session, organization: Organization, user: User) -> None:
             membership_status=MembershipStatus.ACTIVE,
         )
     )
+
+
+def test_fraud_report_requires_investigation_before_blacklist(db_session: Session):
+    reporter = _create_user(db_session, "reporter@example.test", UserRole.CANDIDATE)
+    admin = _create_user(db_session, "fraud.admin@example.test", UserRole.ADMIN)
+    organization = Organization(
+        legal_name="Reported Legal",
+        display_name="Reported Co",
+        verification_status=VerificationStatus.VERIFIED,
+    )
+    db_session.add(organization)
+    db_session.flush()
+    report = FraudReport(
+        reporter_id=reporter.id,
+        target_type=FraudTargetType.ORGANIZATION,
+        target_id=organization.id,
+        reason="Misleading compensation",
+        description="The organization has posted compensation details that differ from the evidence.",
+    )
+    db_session.add(report)
+    db_session.commit()
+
+    investigation = start_investigation(report.id, admin, db_session)
+    assert investigation.decision == InvestigationDecision.PENDING
+    db_session.refresh(report)
+    assert report.status == FraudReportStatus.UNDER_INVESTIGATION
+
+    with pytest.raises(InvalidStateTransitionError):
+        decide_investigation(
+            report.id,
+            FraudReportDecision(
+                decision=InvestigationDecision.SUSPEND,
+                reason="Suspension is not part of this workflow yet.",
+            ),
+            admin,
+            db_session,
+        )
+    db_session.refresh(investigation)
+    assert investigation.closed_at is None
+
+    decide_investigation(
+        report.id,
+        FraudReportDecision(
+            decision=InvestigationDecision.BLACKLIST,
+            reason="Verified evidence supports the fraud report.",
+        ),
+        admin,
+        db_session,
+    )
+    db_session.refresh(report)
+    assert report.status == FraudReportStatus.RESOLVED_SUBSTANTIATED
+    blacklist = db_session.scalar(
+        select(BlacklistEntry).where(
+            BlacklistEntry.subject_type == FraudTargetType.ORGANIZATION,
+            BlacklistEntry.subject_id == organization.id,
+        )
+    )
+    assert blacklist is not None
+    db_session.refresh(organization)
+    assert organization.is_blacklisted is True
+
+
+def test_offer_number_is_rejected_case_insensitively_for_the_same_org(db_session: Session):
+    candidate = _create_user(db_session, "duplicate.candidate@example.test", UserRole.CANDIDATE)
+    recruiter = _create_user(db_session, "duplicate.recruiter@example.test", UserRole.RECRUITER)
+    organization = Organization(
+        legal_name="Duplicate Test Legal",
+        display_name="Duplicate Test Co",
+        verification_status=VerificationStatus.VERIFIED,
+    )
+    db_session.add(organization)
+    db_session.flush()
+    _add_member(db_session, organization, recruiter)
+
+    request = OfferCreate(
+        candidate_id=candidate.id,
+        organization_id=organization.id,
+        offer_number=" OT-DUP-001 ",
+        job_title="Engineer",
+        ctc=Decimal(1200000),
+        fixed_compensation=Decimal(1000000),
+        variable_compensation=Decimal(200000),
+    )
+    created_offer = create_offer(request, candidate, db_session)
+    assert created_offer.offer_number == "OT-DUP-001"
+
+    request.offer_number = "ot-dup-001"
+    with pytest.raises(ConflictError):
+        create_offer(request, candidate, db_session)
 
 
 def test_compensation_requires_org_consent_and_logs_limited_access(db_session: Session):

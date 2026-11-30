@@ -32,6 +32,145 @@ const api = axios.create({
   withCredentials: true,
 });
 
+type VerificationStatus = "not_submitted" | "pending" | "in_review" | "verified" | "rejected" | "needs_information" | "expired";
+type OfferEmploymentStatus = "offered" | "accepted" | "declined" | "withdrawn" | "joined";
+type ApplicationStatus = "applied" | "under_review" | "shortlisted" | "selected" | "rejected" | "withdrawn";
+
+interface OfferSummary {
+  id: string;
+  offer_number: string;
+  job_title: string;
+  currency: string;
+  ctc: string | number;
+  verification_status: VerificationStatus;
+  employment_status: OfferEmploymentStatus;
+  is_duplicate_flagged: boolean;
+}
+
+interface JobSummary {
+  id: string;
+  title: string;
+  description: string;
+  location: string | null;
+  employment_type: "full_time" | "part_time" | "internship" | "contract" | "freelance";
+  salary_min: string | number | null;
+  salary_max: string | number | null;
+  currency: string;
+}
+
+interface ApplicationSummary {
+  id: string;
+  job_id: string;
+  candidate_id: string;
+  status: ApplicationStatus;
+  submitted_at: string;
+}
+
+interface CurrentUserSummary {
+  id: string;
+  full_name: string | null;
+  roles: string[];
+  account_status: string;
+}
+
+interface RecruiterJobSummary extends JobSummary {
+  status: "draft" | "published" | "paused" | "closed";
+}
+
+interface NotificationSummary {
+  id: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+}
+
+interface ConsentRequestSummary {
+  id: string;
+  candidate_id: string;
+  requested_fields: string[];
+  purpose: string | null;
+  status: "pending" | "approved" | "rejected" | "revoked" | "expired";
+}
+
+interface DirectoryPerson {
+  user_id: string;
+  full_name: string;
+  role: "candidate" | "recruiter";
+  headline?: string;
+  organization?: string;
+  college_name?: string;
+  location?: string;
+  avatar_url?: string;
+  is_demo: boolean;
+  interests?: string[];
+  languages?: string[];
+  tool_stack?: string[];
+}
+
+interface DirectoryOrganization {
+  id: string;
+  display_name: string;
+  verification_status: string;
+  logo_url?: string | null;
+  industry?: string | null;
+  description?: string | null;
+  country?: string | null;
+  is_demo: boolean;
+}
+
+interface PublicOrganizationSummary extends DirectoryOrganization {
+  website: string | null;
+  address: string | null;
+}
+
+interface OrganizationSummary {
+  id: string;
+  legal_name: string;
+  display_name: string;
+  website: string | null;
+  industry: string | null;
+  description: string | null;
+  country: string | null;
+  address: string | null;
+  verification_status: VerificationStatus;
+  logo_url?: string | null;
+}
+
+interface OrganizationFormData {
+  legal_name: string;
+  display_name: string;
+  website: string;
+  industry: string;
+  description: string;
+  country: string;
+  address: string;
+  verification_status?: string;
+  logo_url?: string | null;
+}
+
+function organizationFormData(organization: OrganizationSummary): OrganizationFormData {
+  return {
+    legal_name: organization.legal_name,
+    display_name: organization.display_name,
+    website: organization.website || "",
+    industry: organization.industry || "",
+    description: organization.description || "",
+    country: organization.country || "",
+    address: organization.address || "",
+    verification_status: organization.verification_status,
+    logo_url: organization.logo_url,
+  };
+}
+
+function useDebouncedValue<T>(value: T, delay = 250): T {
+  const [debouncedValue, setDebouncedValue] = React.useState(value);
+  React.useEffect(() => {
+    const timeout = window.setTimeout(() => setDebouncedValue(value), delay);
+    return () => window.clearTimeout(timeout);
+  }, [value, delay]);
+  return debouncedValue;
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("offertrust_access");
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -70,6 +209,7 @@ api.interceptors.response.use(
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      staleTime: 15_000,
       retry: (failureCount, error) => {
         if (axios.isAxiosError(error) && (!error.response || error.response.status < 500)) {
           return false;
@@ -80,11 +220,17 @@ const queryClient = new QueryClient({
   },
 });
 
-function apiError(error: any, fallback: string) {
-  return error.response?.data?.error?.message
-    || error.response?.data?.error?.details?.[0]?.message
-    || error.response?.data?.detail
-    || fallback;
+function apiError(error: unknown, fallback: string) {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as
+      | { error?: { message?: string; details?: Array<{ message?: string }> }; detail?: string }
+      | undefined;
+    return data?.error?.message
+      || data?.error?.details?.[0]?.message
+      || data?.detail
+      || fallback;
+  }
+  return fallback;
 }
 
 function mediaUrl(url?: string | null) {
@@ -182,22 +328,33 @@ function Jobs() {
   const [employmentType, setEmploymentType] = React.useState("");
   const [applyingId, setApplyingId] = React.useState("");
   const [applicationMessage, setApplicationMessage] = React.useState("");
-  const { data, isLoading, error } = useQuery({
+  const debouncedSearch = useDebouncedValue(search);
+  const debouncedLocation = useDebouncedValue(location);
+  const { data, isLoading, error } = useQuery<{ items: JobSummary[] }>({
     queryKey: ["jobs"],
     queryFn: async () => (await api.get("/jobs")).data,
   });
-  const applicationsQuery = useQuery({
+  const applicationsQuery = useQuery<ApplicationSummary[]>({
     queryKey: ["my-applications"],
     queryFn: async () => (await api.get("/applications/mine")).data,
     enabled: Boolean(localStorage.getItem("offertrust_access")),
   });
-  const appliedJobIds = new Set((applicationsQuery.data || []).map((application: any) => application.job_id));
-  const visibleJobs = (data?.items || []).filter((job: any) => {
-    const matchesSearch = !search || `${job.title} ${job.description}`.toLowerCase().includes(search.toLowerCase());
-    const matchesLocation = !location || (job.location || "").toLowerCase().includes(location.toLowerCase());
-    const matchesType = !employmentType || job.employment_type === employmentType;
-    return matchesSearch && matchesLocation && matchesType;
-  });
+  const appliedJobIds = React.useMemo(
+    () => new Set((applicationsQuery.data || []).map((application) => application.job_id)),
+    [applicationsQuery.data],
+  );
+  const visibleJobs = React.useMemo(() => {
+    const normalizedSearch = debouncedSearch.trim().toLowerCase();
+    const normalizedLocation = debouncedLocation.trim().toLowerCase();
+    return (data?.items || []).filter((job) => {
+      const matchesSearch = !normalizedSearch
+        || `${job.title} ${job.description}`.toLowerCase().includes(normalizedSearch);
+      const matchesLocation = !normalizedLocation
+        || (job.location || "").toLowerCase().includes(normalizedLocation);
+      const matchesType = !employmentType || job.employment_type === employmentType;
+      return matchesSearch && matchesLocation && matchesType;
+    });
+  }, [data, debouncedSearch, debouncedLocation, employmentType]);
   async function apply(jobId: string) {
     setApplicationMessage("");
     setApplyingId(jobId);
@@ -205,7 +362,7 @@ function Jobs() {
       await api.post(`/applications/jobs/${jobId}`, {});
       await applicationsQuery.refetch();
       setApplicationMessage("Application submitted.");
-    } catch (applyError: any) {
+    } catch (applyError: unknown) {
       setApplicationMessage(apiError(applyError, "Unable to submit this application."));
     } finally {
       setApplyingId("");
@@ -224,7 +381,7 @@ function Jobs() {
         {isLoading && <p>Loading jobs…</p>}
         {error && <p className="error">Unable to load jobs. Please try again.</p>}
         {!isLoading && !error && visibleJobs.length === 0 && <p className="muted">No jobs match your search.</p>}
-        <div className="card-grid job-card-grid">{visibleJobs.map((job: any) => (
+        <div className="card-grid job-card-grid">{visibleJobs.map((job) => (
           <article className="card job-card" key={job.id}>
             <span className="tag">{job.employment_type.replace("_", " ")}</span>
             <h2>{job.title}</h2>
@@ -245,16 +402,19 @@ function Jobs() {
 
 function Discover() {
   const [category, setCategory] = React.useState<"all" | "candidate" | "recruiter" | "organization">("all");
-  const peopleQuery = useQuery({
+  const peopleQuery = useQuery<DirectoryPerson[]>({
     queryKey: ["directory", "people"],
     queryFn: async () => (await api.get("/directory/people")).data,
   });
-  const organizationsQuery = useQuery({
+  const organizationsQuery = useQuery<DirectoryOrganization[]>({
     queryKey: ["directory", "organizations"],
     queryFn: async () => (await api.get("/directory/organizations")).data,
   });
-  const people = (peopleQuery.data || []).filter(
-    (person: any) => category === "all" || category === person.role,
+  const people = React.useMemo(
+    () => (peopleQuery.data || []).filter(
+      (person) => category === "all" || category === person.role,
+    ),
+    [peopleQuery.data, category],
   );
   const organizations = category === "all" || category === "organization"
     ? organizationsQuery.data || []
@@ -291,7 +451,7 @@ function Discover() {
           <p className="muted">No public profiles are available yet.</p>
         )}
         <div className="card-grid">
-          {people.map((person: any) => (
+          {people.map((person) => (
             <article className="card directory-card" key={person.user_id}>
               <div className="directory-identity">
                 <Avatar name={person.full_name} src={person.avatar_url} />
@@ -305,14 +465,14 @@ function Discover() {
               {person.organization && <p>{person.organization}</p>}
               {person.college_name && <p>{person.college_name}</p>}
               {person.location && <p className="muted">{person.location}</p>}
-              {(person.interests?.length > 0 || person.languages?.length > 0 || person.tool_stack?.length > 0) && (
+              {((person.interests?.length ?? 0) > 0 || (person.languages?.length ?? 0) > 0 || (person.tool_stack?.length ?? 0) > 0) && (
                 <div className="interest-list">
                   {[...new Set([...(person.interests || []), ...(person.languages || []), ...(person.tool_stack || [])])].map((interest: string) => <span className="interest" key={interest}>{interest}</span>)}
                 </div>
               )}
             </article>
           ))}
-          {organizations.map((organization: any) => (
+          {organizations.map((organization) => (
             <article className="card directory-card" key={organization.id}>
               <div className="directory-identity">
                 <Avatar name={organization.display_name} src={organization.logo_url} />
@@ -332,7 +492,7 @@ function Discover() {
 }
 
 function Offers() {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error } = useQuery<OfferSummary[]>({
     queryKey: ["offers"],
     queryFn: async () => (await api.get("/offers")).data,
   });
@@ -347,7 +507,7 @@ function Offers() {
           </p>
         )}
         {!isLoading && !error && data?.length === 0 && <p className="muted">You do not have any offers yet.</p>}
-        <div className="card-grid">{data?.map((offer: any) => (
+        <div className="card-grid">{data?.map((offer) => (
           <article className="card" key={offer.id}>
             <span className={`status ${offer.verification_status}`}>{offer.verification_status}</span>
             <h2>{offer.job_title}</h2>
@@ -378,7 +538,7 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
       } else {
         setSuccess("If the account exists and is unverified, a verification email has been sent.");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(apiError(err, "Unable to resend verification."));
     }
   }
@@ -410,6 +570,7 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
       } else {
         const { data } = await api.post("/auth/login", Object.fromEntries(form));
         localStorage.setItem("offertrust_access", data.access_token);
+        queryClient.invalidateQueries();
         const me = (await api.get("/auth/me")).data;
         if (!me.email_verified) {
           setEmailForVerification(String(Object.fromEntries(form).email));
@@ -419,9 +580,12 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
           navigate("/offers");
         }
       }
-    } catch (err: any) {
-      setExistingAccount(mode === "register" && err.response?.data?.error?.code === "conflict");
-      if (mode === "login" && err.response?.data?.error?.code === "email_not_verified") {
+    } catch (err: unknown) {
+      const errorCode = axios.isAxiosError(err)
+        ? (err.response?.data as { error?: { code?: string } } | undefined)?.error?.code
+        : undefined;
+      setExistingAccount(mode === "register" && errorCode === "conflict");
+      if (mode === "login" && errorCode === "email_not_verified") {
         setEmailForVerification(String(Object.fromEntries(form).email));
       }
       setError(apiError(err, mode === "login" ? "Unable to sign in. Please check your details." : "Unable to register. Please check your details."));
@@ -482,34 +646,34 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
 }
 
 function Dashboard() {
-  const meQuery = useQuery({
+  const meQuery = useQuery<CurrentUserSummary>({
     queryKey: ["me"],
     queryFn: async () => (await api.get("/auth/me")).data,
   });
-  const offersQuery = useQuery({
+  const offersQuery = useQuery<OfferSummary[]>({
     queryKey: ["offers"],
     queryFn: async () => (await api.get("/offers")).data,
   });
-  const myApplicationsQuery = useQuery({
+  const myApplicationsQuery = useQuery<ApplicationSummary[]>({
     queryKey: ["my-applications"],
     queryFn: async () => (await api.get("/applications/mine")).data,
     enabled: Boolean(meQuery.data?.roles?.includes("candidate")),
   });
-  const recruiterApplicationsQuery = useQuery({
+  const recruiterApplicationsQuery = useQuery<ApplicationSummary[]>({
     queryKey: ["recruiter-applications"],
     queryFn: async () => (await api.get("/applications/recruiter")).data,
     enabled: Boolean(meQuery.data?.roles?.some((role: string) => role === "recruiter" || role === "admin")),
   });
-  const recruiterJobsQuery = useQuery({
+  const recruiterJobsQuery = useQuery<{ items: RecruiterJobSummary[] }>({
     queryKey: ["recruiter-jobs"],
     queryFn: async () => (await api.get("/jobs/mine")).data,
     enabled: Boolean(meQuery.data?.roles?.some((role: string) => role === "recruiter" || role === "admin")),
   });
-  const notificationsQuery = useQuery({
+  const notificationsQuery = useQuery<NotificationSummary[]>({
     queryKey: ["notifications"],
     queryFn: async () => (await api.get("/notifications?limit=8")).data,
   });
-  const consentQuery = useQuery({
+  const consentQuery = useQuery<ConsentRequestSummary[]>({
     queryKey: ["consent"],
     queryFn: async () => (await api.get("/consent")).data,
   });
@@ -520,7 +684,7 @@ function Dashboard() {
     try {
       await api.post(`/consent/${id}/${action}`);
       await consentQuery.refetch();
-    } catch (error: any) {
+    } catch (error: unknown) {
       setActionError(apiError(error, "Unable to update consent."));
     }
   }
@@ -540,15 +704,15 @@ function Dashboard() {
               {meQuery.data.roles.includes("recruiter") ? (
                 <>
                   <article className="metric-card"><span>Total jobs</span><strong>{recruiterJobsQuery.data?.items?.length ?? 0}</strong></article>
-                  <article className="metric-card"><span>Active jobs</span><strong>{recruiterJobsQuery.data?.items?.filter((job: any) => job.status === "published").length ?? 0}</strong></article>
+                  <article className="metric-card"><span>Active jobs</span><strong>{recruiterJobsQuery.data?.items?.filter((job) => job.status === "published").length ?? 0}</strong></article>
                   <article className="metric-card"><span>Applicants</span><strong>{recruiterApplicationsQuery.data?.length ?? 0}</strong></article>
                   <article className="metric-card"><span>Offers issued</span><strong>{offersQuery.data?.length ?? 0}</strong></article>
                 </>
               ) : (
                 <>
                   <article className="metric-card"><span>Total applications</span><strong>{myApplicationsQuery.data?.length ?? 0}</strong></article>
-                  <article className="metric-card"><span>Pending</span><strong>{myApplicationsQuery.data?.filter((item: any) => ["applied", "under_review"].includes(item.status)).length ?? 0}</strong></article>
-                  <article className="metric-card"><span>Shortlisted</span><strong>{myApplicationsQuery.data?.filter((item: any) => item.status === "shortlisted").length ?? 0}</strong></article>
+                  <article className="metric-card"><span>Pending</span><strong>{myApplicationsQuery.data?.filter((item) => ["applied", "under_review"].includes(item.status)).length ?? 0}</strong></article>
+                  <article className="metric-card"><span>Shortlisted</span><strong>{myApplicationsQuery.data?.filter((item) => item.status === "shortlisted").length ?? 0}</strong></article>
                   <article className="metric-card"><span>Offers</span><strong>{offersQuery.data?.length ?? 0}</strong></article>
                 </>
               )}
@@ -564,7 +728,7 @@ function Dashboard() {
                 {recruiterApplicationsQuery.data?.length === 0 && <p className="muted">No applications received yet.</p>}
                 <div className="dashboard-table">
                   <div className="dashboard-table-row dashboard-table-head"><span>Candidate</span><span>Job</span><span>Status</span><span>Submitted</span></div>
-                  {recruiterApplicationsQuery.data?.slice(0, 8).map((application: any) => (
+                  {recruiterApplicationsQuery.data?.slice(0, 8).map((application) => (
                     <div className="dashboard-table-row" key={application.id}>
                       <span>{application.candidate_id.slice(0, 8)}</span>
                       <span>{application.job_id.slice(0, 8)}</span>
@@ -582,7 +746,7 @@ function Dashboard() {
                 {myApplicationsQuery.data?.length === 0 && <p className="muted">You have not applied to a job yet.</p>}
                 <div className="dashboard-table">
                   <div className="dashboard-table-row dashboard-table-head"><span>Application</span><span>Status</span><span>Submitted</span></div>
-                  {myApplicationsQuery.data?.slice(0, 8).map((application: any) => (
+                  {myApplicationsQuery.data?.slice(0, 8).map((application) => (
                     <div className="dashboard-table-row" key={application.id}>
                       <span>{application.job_id.slice(0, 8)}</span>
                       <span className={`status ${application.status}`}>{application.status.replace("_", " ")}</span>
@@ -596,7 +760,7 @@ function Dashboard() {
             <div className="dashboard-section">
               <h2>Recent notifications</h2>
               {notificationsQuery.data?.length === 0 && <p className="muted">No new notifications.</p>}
-              {notificationsQuery.data?.slice(0, 5).map((notification: any) => (
+              {notificationsQuery.data?.slice(0, 5).map((notification) => (
                 <article className="notification-row" key={notification.id}>
                   <div><strong>{notification.title}</strong><p className="muted">{notification.message}</p></div>
                   {!notification.is_read && <span className="tag">New</span>}
@@ -610,7 +774,7 @@ function Dashboard() {
               {consentQuery.isLoading && <p>Loading consent requests…</p>}
               {consentQuery.data?.length === 0 && <p className="muted">No compensation requests.</p>}
               <div className="card-grid">
-                {consentQuery.data?.map((request: any) => (
+                {consentQuery.data?.map((request) => (
                   <article className="card" key={request.id}>
                     <span className={`status ${request.status}`}>{request.status}</span>
                     <h3>{request.requested_fields.join(", ")}</h3>
@@ -806,7 +970,7 @@ function ProfilePage() {
       await profileQuery.refetch();
       queryClient.invalidateQueries({ queryKey: ["directory"] });
       setMessage("Your profile has been saved.");
-    } catch (saveError: any) {
+    } catch (saveError: unknown) {
       setError(apiError(saveError, "Unable to save your profile."));
     } finally {
       setSaving(false);
@@ -824,7 +988,7 @@ function ProfilePage() {
       await profileQuery.refetch();
       queryClient.invalidateQueries({ queryKey: ["directory"] });
       setMessage("Profile photo updated.");
-    } catch (photoError: any) {
+    } catch (photoError: unknown) {
       setError(apiError(photoError, "Unable to upload this image. Use a JPEG, PNG, or WebP under 5 MB."));
     }
   }
@@ -836,7 +1000,7 @@ function ProfilePage() {
       await profileQuery.refetch();
       queryClient.invalidateQueries({ queryKey: ["directory"] });
       setMessage("Profile photo removed.");
-    } catch (photoError: any) {
+    } catch (photoError: unknown) {
       setError(apiError(photoError, "Unable to remove the profile photo."));
     }
   }
@@ -851,7 +1015,7 @@ function ProfilePage() {
       await api.post("/profiles/me/resume", body);
       await resumeQuery.refetch();
       setMessage("Resume uploaded. Only you can access its signed download link.");
-    } catch (resumeError: any) {
+    } catch (resumeError: unknown) {
       setError(apiError(resumeError, "Upload a PDF or DOCX file within the configured size limit."));
     }
   }
@@ -863,7 +1027,7 @@ function ProfilePage() {
       await api.delete("/profiles/me/resume");
       await resumeQuery.refetch();
       setMessage("Resume removed.");
-    } catch (resumeError: any) {
+    } catch (resumeError: unknown) {
       setError(apiError(resumeError, "Unable to remove your resume."));
     }
   }
@@ -1082,7 +1246,7 @@ function FollowControls({ userId }: { userId: string }) {
         : await api.post(`/profiles/${userId}/follow`);
       queryClient.setQueryData(["profile-follow", userId], data);
       await queryClient.invalidateQueries({ queryKey: ["profile-connections", userId] });
-    } catch (followError: any) {
+    } catch (followError: unknown) {
       setError(apiError(followError, "Unable to update your following list."));
     } finally {
       setSaving(false);
@@ -1168,7 +1332,7 @@ function UpdateComposer({ afterPost }: { afterPost: () => void }) {
         body.append("file", media);
         try {
           await api.post(`/profiles/me/updates/${update.id}/media`, body);
-        } catch (mediaError: any) {
+        } catch (mediaError: unknown) {
           setContent("");
           setMedia(null);
           afterPost();
@@ -1179,7 +1343,7 @@ function UpdateComposer({ afterPost }: { afterPost: () => void }) {
       setContent("");
       setMedia(null);
       afterPost();
-    } catch (postError: any) {
+    } catch (postError: unknown) {
       setError(apiError(postError, "Unable to post this update."));
     } finally {
       setPosting(false);
@@ -1298,7 +1462,7 @@ function UpdateCards({
               try {
                 await api.post(`/profiles/me/updates/${update.id}/verification`);
                 onDelete?.();
-              } catch (verificationError: any) {
+              } catch (verificationError: unknown) {
                 setDeleteError(apiError(verificationError, "Unable to submit this update for verification."));
               }
             }}>Request internship verification</button>
@@ -1308,7 +1472,7 @@ function UpdateCards({
             try {
               await api.delete(`/profiles/me/updates/${update.id}`);
               onDelete?.();
-            } catch (deleteFailure: any) {
+            } catch (deleteFailure: unknown) {
               setDeleteError(apiError(deleteFailure, "Unable to delete this update."));
             }
           }}>Delete update</button>}
@@ -1498,7 +1662,7 @@ function AccountSettingsPage() {
       const { data } = await api.put("/settings", preferences);
       setPreferences(data);
       setMessage("Your settings have been saved.");
-    } catch (saveError: any) {
+    } catch (saveError: unknown) {
       setError(apiError(saveError, "Unable to save settings."));
     } finally {
       setSaving(false);
@@ -1521,7 +1685,7 @@ function AccountSettingsPage() {
       await api.post("/auth/change-password", { current_password: currentPassword, new_password: newPassword });
       formElement.reset();
       setPasswordMessage("Password changed successfully.");
-    } catch (changeError: any) {
+    } catch (changeError: unknown) {
       setPasswordError(apiError(changeError, "Unable to change your password."));
     }
   }
@@ -1594,7 +1758,7 @@ function PasswordResetPage() {
         await api.post("/auth/password-reset/initiate", { email: String(form.get("email") || "") });
         setMessage("If an account exists for that email, reset instructions have been sent.");
       }
-    } catch (resetError: any) {
+    } catch (resetError: unknown) {
       setError(apiError(resetError, "Unable to reset the password."));
     }
   }
@@ -1616,7 +1780,7 @@ function PasswordResetPage() {
 
 function OrganizationPublicPage() {
   const { orgId = "" } = useParams();
-  const organizationQuery = useQuery({
+  const organizationQuery = useQuery<PublicOrganizationSummary>({
     queryKey: ["public-organization", orgId],
     queryFn: async () => (await api.get(`/organizations/${orgId}/public`)).data,
     enabled: Boolean(orgId),
@@ -1643,12 +1807,12 @@ function OrganizationPublicPage() {
 }
 
 function OrganizationSettingsPage() {
-  const organizationsQuery = useQuery<any[]>({
+  const organizationsQuery = useQuery<OrganizationSummary[]>({
     queryKey: ["my-organizations"],
     queryFn: async () => (await api.get("/organizations/mine")).data,
   });
   const [selectedId, setSelectedId] = React.useState("");
-  const [form, setForm] = React.useState<any>(null);
+  const [form, setForm] = React.useState<OrganizationFormData | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
@@ -1658,7 +1822,7 @@ function OrganizationSettingsPage() {
     if (!organizationsQuery.data?.length) return;
     const selected = organizationsQuery.data.find((org) => org.id === selectedId) || organizationsQuery.data[0];
     setSelectedId(selected.id);
-    setForm(selected);
+    setForm(organizationFormData(selected));
   }, [organizationsQuery.data, selectedId]);
 
   async function saveOrganization(event: React.FormEvent<HTMLFormElement>) {
@@ -1669,7 +1833,7 @@ function OrganizationSettingsPage() {
     setSaving(true);
     try {
       if (creating) {
-        const { data } = await api.post("/organizations", {
+        const { data } = await api.post<OrganizationSummary>("/organizations", {
           legal_name: form.legal_name,
           display_name: form.display_name,
           website: form.website || null,
@@ -1681,7 +1845,7 @@ function OrganizationSettingsPage() {
         const refreshed = await organizationsQuery.refetch();
         const createdOrganization = refreshed.data?.find((org) => org.id === data.id);
         setSelectedId(data.id);
-        if (createdOrganization) setForm(createdOrganization);
+        if (createdOrganization) setForm(organizationFormData(createdOrganization));
       } else {
         await api.patch(`/organizations/${selectedId}`, {
           display_name: form.display_name,
@@ -1694,7 +1858,7 @@ function OrganizationSettingsPage() {
       }
       if (!creating) await organizationsQuery.refetch();
       setMessage("Organization profile saved.");
-    } catch (saveError: any) {
+    } catch (saveError: unknown) {
       setError(apiError(saveError, "Unable to save the organization profile."));
     } finally {
       setSaving(false);
@@ -1709,7 +1873,7 @@ function OrganizationSettingsPage() {
       await api.post(`/organizations/${selectedId}/logo`, body);
       await organizationsQuery.refetch();
       setMessage("Organization logo updated.");
-    } catch (logoError: any) {
+    } catch (logoError: unknown) {
       setError(apiError(logoError, "Unable to upload this logo. Use a JPEG, PNG, or WebP under 5 MB."));
     }
   }
@@ -1720,7 +1884,7 @@ function OrganizationSettingsPage() {
       await api.delete(`/organizations/${selectedId}/logo`);
       await organizationsQuery.refetch();
       setMessage("Organization logo removed.");
-    } catch (logoError: any) {
+    } catch (logoError: unknown) {
       setError(apiError(logoError, "Unable to remove the organization logo."));
     }
   }
@@ -1737,7 +1901,15 @@ function OrganizationSettingsPage() {
           <form className="profile-form" onSubmit={(event) => {
             event.preventDefault();
             const formData = new FormData(event.currentTarget);
-            setForm(Object.fromEntries(formData));
+            setForm({
+              legal_name: String(formData.get("legal_name") || ""),
+              display_name: String(formData.get("display_name") || ""),
+              website: String(formData.get("website") || ""),
+              industry: String(formData.get("industry") || ""),
+              description: "",
+              country: "",
+              address: "",
+            });
             setCreating(true);
           }}>
             <div className="form-grid">
@@ -1763,7 +1935,7 @@ function OrganizationSettingsPage() {
               <select value={selectedId} onChange={(event) => {
                 setSelectedId(event.target.value);
                 const next = organizationsQuery.data?.find((org) => org.id === event.target.value);
-                if (next) setForm(next);
+                if (next) setForm(organizationFormData(next));
               }}>
                 {organizationsQuery.data?.map((organization) => <option key={organization.id} value={organization.id}>{organization.display_name}</option>)}
               </select>

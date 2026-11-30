@@ -45,12 +45,12 @@ class ConflictError(OfferTrustError):
 
 
 class InvalidStateTransitionError(OfferTrustError):
-    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     error_code = "invalid_state_transition"
 
 
 class ValidationDomainError(OfferTrustError):
-    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     error_code = "validation_error"
 
 
@@ -87,7 +87,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             for error in exc.errors()
         ]
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content=_error_payload("request_validation_error", "Invalid request input.", errors),
         )
 

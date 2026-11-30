@@ -4,11 +4,12 @@ from __future__ import annotations
 import hashlib
 import uuid
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
     AuthorizationError,
+    ConflictError,
     InvalidStateTransitionError,
     NotFoundError,
     ValidationDomainError,
@@ -63,6 +64,17 @@ def list_offers(user: User, db: Session, skip: int = 0, limit: int = 20) -> list
 
 def create_offer(req: OfferCreate, creator: User, db: Session) -> Offer:
     user_roles = {r.role for r in creator.roles}
+    normalized_offer_number = req.offer_number.strip()
+    if not normalized_offer_number:
+        raise ValidationDomainError("Offer number cannot be blank.")
+    existing_offer = db.scalar(
+        select(Offer).where(
+            Offer.organization_id == req.organization_id,
+            func.lower(func.trim(Offer.offer_number)) == normalized_offer_number.lower(),
+        )
+    )
+    if existing_offer:
+        raise ConflictError("This offer number is already used by the organization.")
     if UserRole.ADMIN not in user_roles:
         if req.candidate_id != creator.id:
             from app.models.organization import OrganizationMember
@@ -85,7 +97,8 @@ def create_offer(req: OfferCreate, creator: User, db: Session) -> Offer:
     offer = Offer(
         created_by=creator.id,
         verification_status=VerificationStatus.NOT_SUBMITTED,
-        **req.model_dump(),
+        offer_number=normalized_offer_number,
+        **req.model_dump(exclude={"offer_number"}),
     )
     db.add(offer)
     db.commit()

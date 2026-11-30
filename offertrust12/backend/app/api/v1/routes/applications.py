@@ -3,13 +3,28 @@ from uuid import UUID
 from fastapi import APIRouter
 from sqlalchemy import select
 
-from app.core.exceptions import AuthorizationError, ConflictError, InvalidStateTransitionError, NotFoundError
+from app.core.exceptions import (
+    AuthorizationError,
+    ConflictError,
+    InvalidStateTransitionError,
+    NotFoundError,
+)
 from app.core.permissions import CandidateUser, DbSession, RecruiterUser
 from app.models.application import JobApplication
-from app.models.enums import ApplicationStatus, JobStatus, MembershipStatus, OrganizationRole, UserRole
+from app.models.enums import (
+    ApplicationStatus,
+    JobStatus,
+    MembershipStatus,
+    OrganizationRole,
+    UserRole,
+)
 from app.models.job import Job
-from app.models.organization import Organization, OrganizationMember
-from app.schemas.application import ApplicationCreate, ApplicationResponse, ApplicationStatusUpdate
+from app.models.organization import OrganizationMember
+from app.schemas.application import (
+    ApplicationCreate,
+    ApplicationResponse,
+    ApplicationStatusUpdate,
+)
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
